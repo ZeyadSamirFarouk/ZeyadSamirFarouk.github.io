@@ -36,6 +36,9 @@
   .cd-labels span{position:absolute;top:0;width:110px;text-align:center;text-indent:.42em}
   .cd-line{position:absolute;left:0;right:0;top:673px;text-align:center;font-family:'Playfair Display';font-size:21.1px;
            color:rgba(255,246,242,.92);letter-spacing:.005em}
+  .cd-music{position:absolute;left:0;right:0;top:716px;text-align:center;font-family:'Amiri','Aref Ruqaa';
+            font-size:15px;line-height:1;color:rgba(255,240,236,.60);direction:rtl;pointer-events:none;
+            transition:opacity .6s ease}
 
   /* ---------- happy new year ---------- */
   #hny{opacity:0}
@@ -259,6 +262,7 @@
         <span style="left:60px">DAYS</span><span style="left:168px">HOURS</span><span style="left:276px">MINUTES</span><span style="left:384px">SECONDS</span>
       </div>
       <div class="cd-line">Come back on the night of December 31, at 12.</div>
+      <div class="cd-music" id="musicHint">المس الشاشة لتشغيل الموسيقى</div>
       <div class="hint">SCROLL</div>
     </div>
 
@@ -586,27 +590,45 @@ document.addEventListener('DOMContentLoaded', kick);
 addEventListener('load', kick);
 document.addEventListener('visibilitychange', function () { if (!document.hidden) kick(); });
 
-/* guaranteed path: the first real interaction anywhere starts the music */
-function firstGesture() {
-  if (started && !song.paused) { detach(); return; }
+/* guaranteed path: the first real interaction of any kind starts the music */
+const START_EVENTS = ['touchstart','touchmove','pointerdown','mousedown','wheel','scroll','keydown','click'];
+let scrollers = [];
+window.__startEvent = null;
+
+function onStarted() {
   started = true;
+  const hint = document.getElementById('musicHint');
+  if (hint) hint.style.opacity = '0';
+  detachAll();
+}
+function detachAll() {
+  for (const ev of START_EVENTS) {
+    document.removeEventListener(ev, firstGesture, true);
+    window.removeEventListener(ev, firstGesture, true);
+  }
+  for (const el of scrollers) el.removeEventListener('scroll', firstGesture, true);
+  scrollers = [];
+}
+function firstGesture(e) {
+  if (!window.__startEvent) window.__startEvent = e.type + '@' + (e.target && e.target.nodeName);
   song.muted = false;
   const pr = song.play();
-  if (pr && pr.catch) pr.catch(function () {});
-  detach();
+  if (pr && pr.then) pr.then(onStarted, function () { if (!song.paused) onStarted(); });
+  else if (!song.paused) onStarted();
 }
-function detach() {
-  removeEventListener('pointerdown', firstGesture, true);
-  removeEventListener('touchstart', firstGesture, true);
-  removeEventListener('keydown', firstGesture, true);
-  removeEventListener('scroll', firstGesture, true);
-  removeEventListener('click', firstGesture, true);
+function armGestures() {
+  for (const ev of START_EVENTS) {
+    const opts = { capture: true, passive: true };
+    document.addEventListener(ev, firstGesture, opts);
+    window.addEventListener(ev, firstGesture, opts);
+  }
+  scrollers = [...document.querySelectorAll('*')].filter(function (el) {
+    const cs = getComputedStyle(el);
+    return el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(cs.overflowY);
+  });
+  for (const el of scrollers) el.addEventListener('scroll', firstGesture, { capture: true, passive: true });
 }
-addEventListener('pointerdown', firstGesture, true);
-addEventListener('touchstart', firstGesture, true);
-addEventListener('keydown', firstGesture, true);
-addEventListener('scroll', firstGesture, true);
-addEventListener('click', firstGesture, true);
+armGestures();
 
 const songBarFill = document.querySelector('.song .bar i');
 const songBarDot = document.querySelector('.song .bar b');
