@@ -98,10 +98,8 @@
 
   /* ---------- site ui ---------- */
   #pad{width:1px;height:900vh;pointer-events:none}
-  #sound{position:fixed;right:14px;bottom:16px;width:42px;height:42px;border-radius:50%;z-index:40;
-         background:rgba(24,3,8,.72);border:1px solid rgba(255,220,214,.22);display:flex;align-items:center;
-         justify-content:center;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-  #sound svg{width:19px;height:19px;stroke:#f3dcd6;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  
+  
   #env{cursor:pointer}
   .hint{position:absolute;left:0;right:0;top:838px;text-align:center;font-family:'Inter';font-size:11px;letter-spacing:.34em;
         color:rgba(255,235,230,.4);text-indent:.34em;animation:pulse 2.4s ease-in-out infinite}
@@ -242,7 +240,6 @@
 <body>
 <div id="pad"></div>
 <audio id="song" src="song.m4a" loop preload="none"></audio>
-<div id="sound" role="button" aria-label="sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h3l5 4V5L7 9H4z"/><path id="wave1" d="M16.5 8.5a5 5 0 010 7"/><path id="wave2" d="M19 6a8.5 8.5 0 010 12"/></svg></div>
 <div id="stage">
   <div id="content">
     <canvas id="stars" width="1728" height="2949"></canvas>
@@ -573,35 +570,43 @@ function tickCountdown() {
 setInterval(tickCountdown, 1000);
 
 const song = document.getElementById('song');
-const soundBtn = document.getElementById('sound');
-let started = false, muted = true;
-function paintSound() {
-  const audible = !song.paused && !song.muted && !playBlocked;
-  document.getElementById('wave1').style.opacity = audible ? 1 : .18;
-  document.getElementById('wave2').style.opacity = audible ? 1 : .18;
-}
-soundBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (song.paused || playBlocked) { started = true; tryPlay(); return; }
-  muted = !muted;
-  song.muted = muted;
-  paintSound();
-});
-let playBlocked = false;
-function tryPlay() {
-  song.muted = false; muted = false;
+song.muted = false;
+song.volume = 1;
+let started = false;
+
+function kick() {
+  if (started && !song.paused) return;
   const pr = song.play();
-  if (pr && pr.catch) pr.catch((err) => { playBlocked = true; paintSound(); });
-  paintSound();
+  if (pr && pr.catch) pr.catch(function () {});
 }
+
+/* try by itself, as early and as often as the browser will allow */
+kick();
+document.addEventListener('DOMContentLoaded', kick);
+addEventListener('load', kick);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) kick(); });
+
+/* guaranteed path: the first real interaction anywhere starts the music */
 function firstGesture() {
-  if (started) return;
+  if (started && !song.paused) { detach(); return; }
   started = true;
-  tryPlay();
+  song.muted = false;
+  const pr = song.play();
+  if (pr && pr.catch) pr.catch(function () {});
+  detach();
 }
-addEventListener('touchstart', firstGesture, { passive: true });
-addEventListener('click', firstGesture);
-paintSound();
+function detach() {
+  removeEventListener('pointerdown', firstGesture, true);
+  removeEventListener('touchstart', firstGesture, true);
+  removeEventListener('keydown', firstGesture, true);
+  removeEventListener('scroll', firstGesture, true);
+  removeEventListener('click', firstGesture, true);
+}
+addEventListener('pointerdown', firstGesture, true);
+addEventListener('touchstart', firstGesture, true);
+addEventListener('keydown', firstGesture, true);
+addEventListener('scroll', firstGesture, true);
+addEventListener('click', firstGesture, true);
 
 const songBarFill = document.querySelector('.song .bar i');
 const songBarDot = document.querySelector('.song .bar b');
