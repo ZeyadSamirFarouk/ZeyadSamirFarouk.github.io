@@ -590,6 +590,36 @@ addEventListener('touchstart', firstGesture, { passive: true });
 addEventListener('click', firstGesture);
 paintSound();
 
+const songBarFill = document.querySelector('.song .bar i');
+const songBarDot = document.querySelector('.song .bar b');
+const songT1 = document.querySelector('.song .t1');
+const songT2 = document.querySelector('.song .t2');
+const SONG_BAR_W = 222;
+let songShownSec = -1;
+function fmtTime(v) {
+  v = Math.max(0, Math.floor(v));
+  const m = Math.floor(v / 60), sec = v % 60;
+  return m + ':' + (sec < 10 ? '0' : '') + sec;
+}
+function paintPlayer() {
+  const dur = (isFinite(song.duration) && song.duration > 0) ? song.duration : 72;
+  const cur = Math.min(song.currentTime || 0, dur);
+  const p = dur > 0 ? cur / dur : 0;
+  if (songT1 && Math.floor(cur) !== songShownSec) {
+    songT1.textContent = fmtTime(cur);
+    songShownSec = Math.floor(cur);
+  }
+  if (songT2 && Math.abs(parseFloat(songT2.dataset.d || '0') - dur) > 0.5) {
+    songT2.textContent = fmtTime(dur);
+    songT2.dataset.d = dur;
+  }
+  if (songBarFill) songBarFill.style.width = Math.max(0, p * SONG_BAR_W).toFixed(1) + 'px';
+  if (songBarDot) songBarDot.style.left = (p * SONG_BAR_W - 4).toFixed(1) + 'px';
+}
+paintPlayer();
+song.muted = true;
+song.play().catch(() => {});
+
 const envEl = document.getElementById('env');
 function openLetter() {
   letterOpen = true;
@@ -610,6 +640,7 @@ function loop() {
   if (Math.abs(tTarget - tCur) < 0.0015) tCur = tTarget;
   render(tCur);
   tickCountdown();
+  paintPlayer();
   requestAnimationFrame(loop);
 }
 
