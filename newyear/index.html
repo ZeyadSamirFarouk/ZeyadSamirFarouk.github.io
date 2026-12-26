@@ -333,6 +333,9 @@ const T = {
   total: 33.63
 };
 
+const NY0 = new Date(2027, 0, 1, 0, 0, 0).getTime();
+const unlocked = () => Date.now() >= NY0;
+
 function scrollP(x) {
   x = cl(x, 0, 1);
   if (x <= 0.68) return 0.5 * Math.pow(x / 0.68, 1.15);
@@ -506,7 +509,7 @@ function render(t) {
     $('env').style.transformOrigin = '50% 45%';
   }
 
-  const pageOn = t >= T.page0 && t < T.memOut1 + 0.2;
+  const pageOn = unlocked() && t >= T.page0 && t < T.memOut1 + 0.2;
   const pg = $('page');
   if (!pageOn) { pg.style.display = 'none'; }
   else {
@@ -552,7 +555,10 @@ addEventListener('orientationchange', layout);
 
 let tTarget = 0, tCur = 0;
 function maxScroll() { return Math.max(1, document.documentElement.scrollHeight - window.innerHeight); }
-function tForScroll() { return cl(window.scrollY / maxScroll(), 0, 1) * T.total; }
+function tForScroll() {
+  const t = cl(window.scrollY / maxScroll(), 0, 1) * T.total;
+  return unlocked() ? t : Math.min(t, T.env1);
+}
 function scrollForT(t) { return (cl(t, 0, T.total) / T.total) * maxScroll(); }
 addEventListener('scroll', () => { tTarget = tForScroll(); }, { passive: true });
 
@@ -597,6 +603,7 @@ paintSound();
 const envEl = document.getElementById('env');
 envEl.addEventListener('click', (e) => {
   e.stopPropagation();
+  if (!unlocked()) return;
   window.scrollTo({ top: scrollForT(T.page0 + 0.6), behavior: 'smooth' });
 });
 
