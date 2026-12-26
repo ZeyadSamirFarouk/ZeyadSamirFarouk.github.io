@@ -332,7 +332,7 @@ const T = {
 };
 
 const NY0 = new Date(2027, 0, 1, 0, 0, 0).getTime();
-const unlocked = () => true;  /* TEMP: gate off while he tries it */
+const unlocked = () => Date.now() >= NY0;
 
 function scrollP(x) {
   x = cl(x, 0, 1);
