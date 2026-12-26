@@ -471,19 +471,6 @@ function render(t) {
   const cdO = sm(t, T.cdIn, T.cdInEnd) * (1 - sm(t, T.cdOut0, T.cdOut1));
   $('cd').style.opacity = cdO;
   $('cd').style.display = cdO <= 0 ? 'none' : 'block';
-  if (cdO > 0) {
-    const idx = cl(Math.floor((t - T.cdStart) / T.cdStep), 0, 4);
-    const val = 4 - idx;
-    const d3 = $('d3');
-    const s = String(val).padStart(2, '0');
-    if (d3.textContent !== s) d3.textContent = s;
-    const ph = ((t - T.cdStart) / T.cdStep) - Math.floor((t - T.cdStart) / T.cdStep);
-    const k = cl(ph / 0.26, 0, 1);
-    d3.style.opacity = 0.15 + 0.85 * easeOut(k);
-    d3.style.transform = 'translateY(' + (5 * (1 - easeOut(k))).toFixed(2) + 'px)';
-    d3.style.filter = k < 1 ? 'blur(' + (2.5 * (1 - k)).toFixed(2) + 'px)' : 'none';
-  }
-
   drawConf(t);
 
   const hnyO = 1 - sm(t, T.hnyOut0, T.hnyOut1);
@@ -509,7 +496,7 @@ function render(t) {
     $('env').style.transformOrigin = '50% 45%';
   }
 
-  const pageOn = unlocked() && t >= T.page0 && t < T.memOut1 + 0.2;
+  const pageOn = letterOpen && t >= T.page0 && t < T.memOut1 + 0.2;
   const pg = $('page');
   if (!pageOn) { pg.style.display = 'none'; }
   else {
@@ -549,17 +536,20 @@ function layout() {
   st.style.transform = 'scale(' + s + ')';
   st.style.height = H + 'px';
   document.getElementById('content').style.top = ((H - DH) / 2).toFixed(1) + 'px';
+  setPad();
 }
 addEventListener('resize', layout);
 addEventListener('orientationchange', layout);
 
 let tTarget = 0, tCur = 0;
 function maxScroll() { return Math.max(1, document.documentElement.scrollHeight - window.innerHeight); }
-function tForScroll() {
-  const t = cl(window.scrollY / maxScroll(), 0, 1) * T.total;
-  return unlocked() ? t : Math.min(t, T.env1);
+let letterOpen = false;
+function tMax() { return letterOpen ? T.total : T.env1; }
+function setPad() {
+  document.getElementById('pad').style.height = (900 * tMax() / T.total).toFixed(2) + 'vh';
 }
-function scrollForT(t) { return (cl(t, 0, T.total) / T.total) * maxScroll(); }
+function tForScroll() { return cl(window.scrollY / maxScroll(), 0, 1) * tMax(); }
+function scrollForT(t) { return (cl(t, 0, tMax()) / tMax()) * maxScroll(); }
 addEventListener('scroll', () => { tTarget = tForScroll(); }, { passive: true });
 
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -601,10 +591,17 @@ addEventListener('click', firstGesture);
 paintSound();
 
 const envEl = document.getElementById('env');
+function openLetter() {
+  letterOpen = true;
+  setPad();
+  void document.documentElement.scrollHeight;
+  window.scrollTo(0, scrollForT(T.page0 + 0.6));
+}
 envEl.addEventListener('click', (e) => {
   e.stopPropagation();
   if (!unlocked()) return;
-  window.scrollTo({ top: scrollForT(T.page0 + 0.6), behavior: 'smooth' });
+  if (letterOpen) { window.scrollTo(0, scrollForT(T.page0 + 0.6)); return; }
+  openLetter();
 });
 
 function loop() {
@@ -618,7 +615,7 @@ function loop() {
 
 async function boot() {
   buildStars(); buildConf(); buildHNY(); buildPols();
-  layout();
+  layout(); setPad();
   await document.fonts.ready;
   render(0);
   window.__ready = true;
