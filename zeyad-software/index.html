@@ -195,6 +195,12 @@ table.items td.num{direction:ltr;font-variant-numeric:tabular-nums}
 .inv-head .shop .cobrand{font-family:'Cairo',sans-serif;font-weight:600;font-size:10.5px;color:#E7C766;opacity:.9;
   border:1px solid rgba(231,199,102,.45);border-radius:999px;padding:1px 7px;margin-inline-start:6px;letter-spacing:.2px;direction:ltr}
 @media print{.brand-shop,.inv-head .shop .cobrand{color:#8a6d1f !important;border-color:#c9a227 !important}}
+
+/* owner console: ID document previews */
+.idpics{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.idpics figure{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.idpics img{display:block;width:100%;height:auto}
+.idpics figcaption{font-size:11px;color:var(--muted);padding:6px 8px;text-align:center}
 </style>
 </head>
 <body>
@@ -12772,6 +12778,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     createInvoice: function (shopId, no, data) {
       return fsFetch('/shops/' + encodeURIComponent(shopId) + '/invoices?documentId=' + encodeURIComponent(no), { method: 'POST', body: encDoc(data) }).then(readOk);
     },
+    getShopDocs: function (shopId) { return fsFetch('/shopDocs/' + encodeURIComponent(shopId)).then(readOne); },
+    saveShopDocs: function (shopId, data) {
+      return fsFetch('/shopDocs/' + encodeURIComponent(shopId), { method: 'PATCH', body: encDoc(data) }).then(readOk);
+    },
     getPhoneIndex: function (phone) { return fsFetch('/phoneIndex/' + encodeURIComponent(phone)).then(readOne); },
     setPhoneIndex: function (phone, data) {
       return fsFetch('/phoneIndex?documentId=' + encodeURIComponent(phone), { method: 'POST', body: encDoc(data) }).then(readOk);
@@ -12800,6 +12810,26 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     signUp: function (email, pass) { return authCall('signUp', { email: email, password: pass, returnSecureToken: true }); },
     signIn: function (email, pass) { return authCall('signInWithPassword', { email: email, password: pass, returnSecureToken: true }); },
     signOut: function () { clearAuth(); },
+    sendVerify: function () {
+      return fetch(IDT + 'sendOobCode?key=' + KEY, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestType: 'VERIFY_EMAIL', idToken: auth.idToken })
+      }).then(function (r) {
+        return r.json().then(function (j) {
+          if (!r.ok) { var m = (j && j.error && j.error.message) || 'VERIFY_FAILED'; fail(m, m); }
+          return j;
+        });
+      });
+    },
+    lookupUser: function () {
+      return fetch(IDT + 'lookup?key=' + KEY, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: auth.idToken })
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        var u = (j && j.users && j.users[0]) || {};
+        return { emailVerified: !!u.emailVerified, email: u.email || '' };
+      });
+    },
     sendReset: function (email) {
       return fetch(IDT + 'sendOobCode?key=' + KEY, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -12975,9 +13005,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       (err ? '<div class="err">' + esc(err) + '</div>' : '') +
       '<form id="signupForm">' +
       '<div class="field"><label for="sname">اسم المحل</label><input id="sname" type="text" placeholder="مثال: محل المجوهرات" autocomplete="organization"></div>' +
+      '<div class="field"><label for="sowner">اسم صاحب المحل بالكامل</label><input id="sowner" type="text" placeholder="مثال: محمد أحمد علي" autocomplete="name"></div>' +
       '<div class="field"><label for="sphone">رقم الموبايل</label><input id="sphone" type="tel" placeholder="01xxxxxxxxx" inputmode="tel" autocomplete="tel"></div>' +
-      '<div class="field"><label for="semail">إيميل للاستعادة (اختياري)</label><input id="semail" type="email" placeholder="name@example.com" dir="ltr" autocomplete="email"><div class="hint">لو نسيت كلمة السر، لينك إعادة التعيين بيتبعت على الإيميل ده. من غيره مش هتعرف ترجع لحسابك لوحدك.</div></div>' +
-      '<div class="field"><label for="spass">كلمة السر</label><input id="spass" type="password" placeholder="٦ حروف على الأقل" autocomplete="new-password"><div class="hint">حسابك محفوظ على سيرفر آمن، وتقدر تدخل بيه من أي موبايل أو كمبيوتر.</div></div>' +
+      '<div class="field"><label for="saddr">عنوان المحل</label><input id="saddr" type="text" placeholder="مثال: ١٢ شارع الهرم، الجيزة" autocomplete="street-address"></div>' +
+      '<div class="field"><label for="semail">إيميل المحل</label><input id="semail" type="email" placeholder="name@example.com" dir="ltr" autocomplete="email"><div class="hint">هنبعت عليه رسالة تأكيد من Firebase. الحساب بيفضل غير مفعّل لحد ما تأكد الإيميل.</div></div>' +
+      '<div class="field"><label for="spass">كلمة السر</label><input id="spass" type="password" placeholder="٦ حروف على الأقل" autocomplete="new-password"></div>' +
+      '<div class="card-title" style="margin-top:6px"><span class="dot"></span>صور بطاقة صاحب المحل</div>' +
+      '<p class="small" style="margin:0 0 10px">صورتين واضحتين للبطاقة (وش وضهر). الصور بتتخزن خاصة: محلك وصاحب النظام بس اللي يشوفوها.</p>' +
+      '<div class="field"><label for="idFront">صورة البطاقة — الوش</label><input id="idFront" type="file" accept="image/*" capture="environment"></div>' +
+      '<div class="field"><label for="idBack">صورة البطاقة — الضهر</label><input id="idBack" type="file" accept="image/*" capture="environment"></div>' +
       '<button class="btn btn-primary" type="submit">اعمل حساب المحل</button>' +
       '</form>' +
       '<div class="divider"></div><p class="small" style="text-align:center">عندك حساب؟ <a class="link" href="#/login">دخول</a></p>' +
@@ -13016,6 +13052,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var rows = invRows(list.slice(0, 8), '#/app/inv/');
     return brandBar('<button class="icon-btn no-print" id="logout" title="خروج" aria-label="خروج">⏏</button>', shop.name) +
       '<div class="shop-line"><div><h2>' + esc(shop.name) + '</h2><span class="small">حساب محل · Zeyad Software</span></div></div>' +
+      (shop.profileComplete === true ? '' :
+        '<div class="err" style="margin-bottom:12px">بيانات محلك ناقصة (اسم صاحب المحل، العنوان، وصور البطاقة). ' +
+        '<a class="link" href="#/app/complete" style="color:inherit;text-decoration:underline">كمّلها من هنا</a></div>') +
       '<div class="stats">' +
       '<div class="stat"><div class="l">فواتير النهاردة</div><div class="n">' + fmt(todayList.length) + '</div></div>' +
       '<div class="stat"><div class="l">مبيعات النهاردة (ج.م)</div><div class="n">' + fmt(todayTotal) + '</div></div>' +
@@ -13199,7 +13238,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<p class="small" style="text-align:center">المحلات والفواتير متخزنة على قاعدة بيانات مركزية (Firebase) — نفس الحساب بيفتح من أي جهاز.</p>';
   }
 
-  function viewOwnerShop(shop, list) {
+  function viewOwnerShop(shop, list, docs) {
     var st = { count: list.length, total: list.reduce(function (a, x) { return a + (Number(x.total) || 0); }, 0) };
     var rows = list.map(function (x) {
       return '<a class="inv-row" href="#/owner/shop/' + shop.id + '/inv/' + x.no + '">' +
@@ -13211,6 +13250,22 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<div class="shop-line"><div><h2>' + esc(shop.name) +
       (shop.active === false ? '<span class="chip" style="background:#FBEAEA;color:#B4232A">موقوف</span>' : '<span class="chip">نشط</span>') +
       '</h2><span class="small" dir="ltr">' + esc(shop.phone) + '</span></div></div>' +
+      '<div class="card" style="margin-bottom:12px">' +
+      '<div class="card-title"><span class="dot"></span>بيانات صاحب المحل' +
+      (shop.profileComplete === true ? '' : '<span class="chip" style="background:#FBEAEA;color:#B4232A;margin-inline-start:8px">بيانات ناقصة</span>') +
+      '</div>' +
+      '<div class="meta">' +
+      '<span class="k">صاحب المحل</span><span class="v" style="direction:rtl;text-align:left">' + esc(shop.ownerName || '—') + '</span>' +
+      '<span class="k">العنوان</span><span class="v" style="direction:rtl;text-align:left">' + esc(shop.address || '—') + '</span>' +
+      '<span class="k">الإيميل</span><span class="v" dir="ltr">' + esc(shop.recovery || shop.email || '—') + '</span>' +
+      '</div>' +
+      ((docs && (docs.front || docs.back))
+        ? '<div class="idpics">' +
+          (docs.front ? '<figure><img src="data:image/jpeg;base64,' + docs.front + '" alt="بطاقة — الوش"><figcaption>البطاقة — الوش</figcaption></figure>' : '') +
+          (docs.back ? '<figure><img src="data:image/jpeg;base64,' + docs.back + '" alt="بطاقة — الضهر"><figcaption>البطاقة — الضهر</figcaption></figure>' : '') +
+          '</div>'
+        : '<div class="empty">مفيش صور بطاقة على الحساب ده.</div>') +
+      '</div>' +
       '<div class="stats">' +
       '<div class="stat"><div class="l">فواتير</div><div class="n">' + fmt(st.count) + '</div></div>' +
       '<div class="stat"><div class="l">إجمالي المبيعات</div><div class="n">' + fmt(st.total) + '</div></div>' +
@@ -13319,6 +13374,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       if (!shop) { ZS.signOut(); app.innerHTML = viewLogin('الحساب مش موجود على السيرفر. اعمل حساب جديد.'); return wireLogin(); }
       if (shop.active === false) { ZS.signOut(); app.innerHTML = viewLogin('حساب المحل ده موقوف. كلم صاحب النظام.'); return wireLogin(); }
 
+      if (parts[1] === 'complete') { app.innerHTML = viewCompleteProfile(shop); return wireCompleteProfile(shop); }
+
       if (parts[1] === 'new') { app.innerHTML = viewNewInvoice(shop); return wireNewInvoice(shop); }
 
       return store.listInvoices(shop.id).then(function (list) {
@@ -13362,14 +13419,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       if (parts[1] === 'shop' && parts[2]) {
         var sh = shops.filter(function (x) { return x.id === parts[2]; })[0];
         if (!sh) { app.innerHTML = brandBar() + '<div class="card"><div class="empty">المحل مش موجود.</div></div>'; return; }
-        return store.listInvoices(sh.id).then(function (list) {
+        return Promise.all([store.listInvoices(sh.id), store.getShopDocs(sh.id).catch(function () { return null; })]).then(function (res2) {
+          var list = res2[0], docs = res2[1];
           list.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
           if (parts[3] === 'inv' && parts[4]) {
             var iv = list.filter(function (x) { return String(x.no) === String(parts[4]); })[0];
             app.innerHTML = iv ? viewOwnerInvoice(sh, iv) : brandBar() + '<div class="card"><div class="empty">الفاتورة مش موجودة.</div></div>';
             return;
           }
-          app.innerHTML = viewOwnerShop(sh, list); wireOwnerShop(sh);
+          app.innerHTML = viewOwnerShop(sh, list, docs); wireOwnerShop(sh);
         });
       }
 
@@ -13389,42 +13447,133 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     });
   }
 
+
+  /* ============ ID photos (private, Firestore-held) ============ */
+  function fileToJpeg(file, maxSide, quality) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.width, h = img.height;
+        var scale = Math.min(1, maxSide / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', quality).split(',')[1]);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('IMG_READ')); };
+      img.src = url;
+    });
+  }
+
+  function viewVerifyEmail(email, note) {
+    return brandBar() +
+      '<div class="hero"><h1 style="font-size:22px">أكد إيميلك</h1>' +
+      '<p>بعتنا رسالة تأكيد على <b dir="ltr">' + esc(email) + '</b>. افتح الرسالة واضغط اللينك، وبعدها ارجع هنا.</p></div>' +
+      '<div class="card">' +
+      (note ? '<div class="err">' + esc(note) + '</div>' : '') +
+      '<button class="btn btn-primary" id="checkVerified">تحققت — كمّل</button>' +
+      '<div style="height:10px"></div>' +
+      '<button class="btn btn-ghost" id="resendVerify">ابعت الرسالة تاني</button>' +
+      '<div id="verifyMsg" style="margin-top:10px"></div>' +
+      '</div>' +
+      '<p class="small" style="text-align:center">مش لاقي الرسالة؟ بص في الـ Spam.</p>';
+  }
+
+  function wireVerifyEmail() {
+    var chk = $('#checkVerified');
+    if (chk) chk.onclick = function () {
+      chk.disabled = true; chk.textContent = 'بتأكد…';
+      ZS.lookupUser().then(function (u) {
+        if (u.emailVerified) { toast('الإيميل اتأكد ✓'); go('#/app'); render(); return; }
+        chk.disabled = false; chk.textContent = 'تحققت — كمّل';
+        $('#verifyMsg').innerHTML = '<div class="err">لسه الإيميل مش متأكد. افتح الرسالة واضغط اللينك الأول.</div>';
+      }).catch(function (e) {
+        chk.disabled = false; chk.textContent = 'تحققت — كمّل';
+        $('#verifyMsg').innerHTML = '<div class="err">' + esc(ZS.friendly(e)) + '</div>';
+      });
+    };
+    var rs = $('#resendVerify');
+    if (rs) rs.onclick = function () {
+      rs.disabled = true;
+      ZS.sendVerify().then(function () { toast('بعتنالك الرسالة تاني'); rs.disabled = false; })
+        .catch(function (e) { rs.disabled = false; toast(ZS.friendly(e)); });
+    };
+  }
+
+  function viewCompleteProfile(shop, err) {
+    return brandBar('<button class="icon-btn no-print" id="skipComplete" title="بعدين" aria-label="بعدين">→</button>', shop.name) +
+      '<div class="hero"><h1 style="font-size:20px">كمّل بيانات المحل</h1>' +
+      '<p>بيانات ناقصة من حسابك. كمّلها عشان يبقى حسابك موثق عند صاحب النظام.</p></div>' +
+      '<div class="card">' + (err ? '<div class="err">' + esc(err) + '</div>' : '') +
+      '<form id="completeForm">' +
+      '<div class="field"><label for="cowner">اسم صاحب المحل بالكامل</label><input id="cowner" type="text" value="' + esc(shop.ownerName || '') + '"></div>' +
+      '<div class="field"><label for="caddr">عنوان المحل</label><input id="caddr" type="text" value="' + esc(shop.address || '') + '"></div>' +
+      '<div class="field"><label for="idFront">صورة البطاقة — الوش</label><input id="idFront" type="file" accept="image/*" capture="environment"></div>' +
+      '<div class="field"><label for="idBack">صورة البطاقة — الضهر</label><input id="idBack" type="file" accept="image/*" capture="environment"></div>' +
+      '<button class="btn btn-primary" type="submit">حفظ البيانات</button>' +
+      '</form>' +
+      '<div style="height:10px"></div>' +
+      '<button class="btn btn-ghost" id="laterBtn">أكملها بعدين</button>' +
+      '</div>';
+  }
+
+  function readIdFiles() {
+    var f1 = $('#idFront') && $('#idFront').files[0];
+    var f2 = $('#idBack') && $('#idBack').files[0];
+    if (!f1 || !f2) return Promise.reject(new Error('ID_PHOTOS_REQUIRED'));
+    return Promise.all([fileToJpeg(f1, 1000, 0.7), fileToJpeg(f2, 1000, 0.7)]);
+  }
+
   function wireSignup() {
     var f = $('#signupForm'); if (!f) return;
     f.onsubmit = function (e) {
       e.preventDefault();
-      var name = $('#sname').value.trim(), phone = $('#sphone').value.trim(), pass = $('#spass').value;
+      var name = $('#sname').value.trim();
+      var owner = $('#sowner').value.trim();
+      var phone = $('#sphone').value.trim();
+      var addr = $('#saddr').value.trim();
       var rec = ($('#semail') && $('#semail').value.trim()) || '';
+      var pass = $('#spass').value;
       var fail = function (msg) { $('#app').innerHTML = viewSignup(msg); wireSignup(); };
       if (name.length < 2) return fail('اكتب اسم المحل.');
+      if (owner.length < 5) return fail('اكتب اسم صاحب المحل بالكامل.');
       if (normPhone(phone).length < 8) return fail('اكتب رقم موبايل صحيح.');
-      if (rec && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rec)) return fail('الإيميل مش مظبوط.');
+      if (addr.length < 5) return fail('اكتب عنوان المحل.');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rec)) return fail('لازم إيميل صحيح عشان رسالة التأكيد.');
       if (pass.length < 6) return fail('كلمة السر ٦ حروف على الأقل.');
-      var btn = $('button[type=submit]', f); if (btn) { btn.disabled = true; btn.textContent = 'بيعمل الحساب…'; }
-      var email = rec || ZS.emailFor(phone);
-      var makeShop = function () {
-        var uid = auth.uid;
-        return store.createShop(uid, {
-          name: name, phone: normPhone(phone), email: email, authUid: uid, recovery: rec || '',
-          active: true, createdAt: Date.now(), nextNo: 1001
-        }).then(function () {
-          return store.setPhoneIndex(normPhone(phone), { email: email, uid: uid, createdAt: Date.now() })
-            .catch(function () { /* index is a convenience; login falls back to the derived address */ });
-        }).then(function () {
-          auth.role = 'shop'; ZS.saveAuth();
-          toast('تم إنشاء الحساب');
-          go('#/app'); render();
+      if (!$('#idFront').files[0] || !$('#idBack').files[0]) return fail('لازم ترفع صورتي البطاقة (وش وضهر).');
+
+      var btn = $('button[type=submit]', f);
+      if (btn) { btn.disabled = true; btn.textContent = 'بيعمل الحساب…'; }
+      var email = rec;
+
+      readIdFiles().then(function (imgs) {
+        return ZS.signUp(email, pass).then(function () {
+          var uid = auth.uid;
+          return store.createShop(uid, {
+            name: name, ownerName: owner, address: addr, phone: normPhone(phone),
+            email: email, recovery: email, authUid: uid, active: true, needsVerify: true,
+            profileComplete: true, createdAt: Date.now(), nextNo: 1001
+          }).then(function () {
+            return store.saveShopDocs(uid, { front: imgs[0], back: imgs[1], updatedAt: Date.now() })
+              .catch(function () { /* photos can be re-uploaded from the profile screen */ });
+          }).then(function () {
+            return store.setPhoneIndex(normPhone(phone), { email: email, uid: uid, createdAt: Date.now() })
+              .catch(function () {});
+          }).then(function () {
+            return ZS.sendVerify().catch(function () {});
+          }).then(function () {
+            auth.role = 'shop'; ZS.saveAuth();
+            go('#/app'); render();
+          });
         });
-      };
-      ZS.signUp(email, pass).then(makeShop).catch(function (err) {
-        if (/EMAIL_EXISTS/.test(String(err && err.code))) {
-          return ZS.signIn(email, pass).then(function () {
-            return store.getShop(auth.uid).then(function (sh) {
-              if (sh) { ZS.signOut(); return fail('الرقم ده معمول بيه حساب بالفعل. جرّب تدخل.'); }
-              return makeShop();
-            });
-          }).catch(function () { fail('الرقم ده معمول بيه حساب بالفعل. جرّب تدخل.'); });
-        }
+      }).catch(function (err) {
+        if (String(err && err.message) === 'ID_PHOTOS_REQUIRED') return fail('لازم ترفع صورتي البطاقة.');
+        if (/EMAIL_EXISTS/.test(String(err && err.code))) return fail('الإيميل ده معمول بيه حساب بالفعل.');
         fail(ZS.friendly(err));
       });
     };
@@ -13446,6 +13595,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           if (!shop) { ZS.signOut(); return fail('الحساب مش موجود. اعمل حساب جديد.'); }
           if (shop.active === false) { ZS.signOut(); return fail('حساب المحل ده موقوف. كلم صاحب النظام.'); }
           auth.role = 'shop'; ZS.saveAuth();
+          if (shop.needsVerify === true) {
+            return ZS.lookupUser().then(function (u) {
+              if (!u.emailVerified) { $('#app').innerHTML = viewVerifyEmail(shop.email || auth.email); return wireVerifyEmail(); }
+              go('#/app'); render();
+            });
+          }
           go('#/app'); render();
         });
       }).catch(function (err) { fail(ZS.friendly(err)); });
@@ -13472,6 +13627,32 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           });
         }).catch(function (e) { box.innerHTML = '<div class="err">' + esc(ZS.friendly(e)) + '</div>'; });
       };
+    };
+  }
+
+  function wireCompleteProfile(shop) {
+    var skip = function () { go('#/app'); render(); };
+    var later = $('#laterBtn'); if (later) later.onclick = skip;
+    var sk = $('#skipComplete'); if (sk) sk.onclick = skip;
+    var f = $('#completeForm');
+    if (f) f.onsubmit = function (e) {
+      e.preventDefault();
+      var owner = $('#cowner').value.trim(), addr = $('#caddr').value.trim();
+      if (owner.length < 5) { toast('اكتب اسم صاحب المحل بالكامل'); return; }
+      if (addr.length < 5) { toast('اكتب عنوان المحل'); return; }
+      var btn = $('button[type=submit]', f); if (btn) { btn.disabled = true; btn.textContent = 'بيحفظ…'; }
+      readIdFiles().then(function (imgs) {
+        return store.saveShopDocs(shop.id, { front: imgs[0], back: imgs[1], updatedAt: Date.now() })
+          .then(function () { return store.patchShop(shop.id, {
+            name: shop.name, ownerName: owner, address: addr, phone: shop.phone,
+            authUid: shop.authUid, email: shop.email, recovery: shop.recovery || '',
+            active: shop.active !== false, createdAt: shop.createdAt, profileComplete: true
+          }); });
+      }).then(function () { toast('تم حفظ البيانات'); go('#/app'); render(); })
+        .catch(function (err) {
+          if (btn) { btn.disabled = false; btn.textContent = 'حفظ البيانات'; }
+          toast(String(err && err.message) === 'ID_PHOTOS_REQUIRED' ? 'لازم ترفع صورتي البطاقة' : ZS.friendly(err));
+        });
     };
   }
 
