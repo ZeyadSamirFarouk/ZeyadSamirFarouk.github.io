@@ -12772,6 +12772,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     createInvoice: function (shopId, no, data) {
       return fsFetch('/shops/' + encodeURIComponent(shopId) + '/invoices?documentId=' + encodeURIComponent(no), { method: 'POST', body: encDoc(data) }).then(readOk);
     },
+    getPhoneIndex: function (phone) { return fsFetch('/phoneIndex/' + encodeURIComponent(phone)).then(readOne); },
+    setPhoneIndex: function (phone, data) {
+      return fsFetch('/phoneIndex?documentId=' + encodeURIComponent(phone), { method: 'POST', body: encDoc(data) }).then(readOk);
+    },
     deleteInvoice: function (shopId, no) {
       return fsFetch('/shops/' + encodeURIComponent(shopId) + '/invoices/' + encodeURIComponent(no), { method: 'DELETE' }).then(readOk);
     }
@@ -12796,6 +12800,17 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     signUp: function (email, pass) { return authCall('signUp', { email: email, password: pass, returnSecureToken: true }); },
     signIn: function (email, pass) { return authCall('signInWithPassword', { email: email, password: pass, returnSecureToken: true }); },
     signOut: function () { clearAuth(); },
+    sendReset: function (email) {
+      return fetch(IDT + 'sendOobCode?key=' + KEY, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestType: 'PASSWORD_RESET', email: email })
+      }).then(function (r) {
+        return r.json().then(function (j) {
+          if (!r.ok) { var m = (j && j.error && j.error.message) || 'RESET_FAILED'; fail(m, m); }
+          return j;
+        });
+      });
+    },
     store: store, friendly: friendly
   };
 })();
@@ -12961,6 +12976,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<form id="signupForm">' +
       '<div class="field"><label for="sname">اسم المحل</label><input id="sname" type="text" placeholder="مثال: محل المجوهرات" autocomplete="organization"></div>' +
       '<div class="field"><label for="sphone">رقم الموبايل</label><input id="sphone" type="tel" placeholder="01xxxxxxxxx" inputmode="tel" autocomplete="tel"></div>' +
+      '<div class="field"><label for="semail">إيميل للاستعادة (اختياري)</label><input id="semail" type="email" placeholder="name@example.com" dir="ltr" autocomplete="email"><div class="hint">لو نسيت كلمة السر، لينك إعادة التعيين بيتبعت على الإيميل ده. من غيره مش هتعرف ترجع لحسابك لوحدك.</div></div>' +
       '<div class="field"><label for="spass">كلمة السر</label><input id="spass" type="password" placeholder="٦ حروف على الأقل" autocomplete="new-password"><div class="hint">حسابك محفوظ على سيرفر آمن، وتقدر تدخل بيه من أي موبايل أو كمبيوتر.</div></div>' +
       '<button class="btn btn-primary" type="submit">اعمل حساب المحل</button>' +
       '</form>' +
@@ -12978,7 +12994,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<div class="field"><label for="lpass">كلمة السر</label><input id="lpass" type="password" placeholder="كلمة السر"></div>' +
       '<button class="btn btn-primary" type="submit">دخول</button>' +
       '</form>' +
-      '<div class="divider"></div><p class="small" style="text-align:center">محل جديد؟ <a class="link" href="#/signup">افتح حساب</a></p>' +
+      '<div id="resetBox"></div>' +
+      '<div class="divider"></div><p class="small" style="text-align:center"><a class="link" href="#" id="forgotLink">نسيت كلمة السر؟</a></p>' +
+      '<p class="small" style="text-align:center">محل جديد؟ <a class="link" href="#/signup">افتح حساب</a></p>' +
       '</div>';
   }
 
@@ -13201,6 +13219,9 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<button class="btn btn-ghost" id="toggleShop">' + (shop.active === false ? 'تشغيل المحل' : 'إيقاف المحل') + '</button>' +
       '<button class="btn btn-ghost" id="delShop" style="color:var(--red)">حذف المحل</button>' +
       '</div>' +
+      '<div style="height:10px"></div>' +
+      '<button class="btn btn-ghost" id="resetShop">ابعت لينك إعادة تعيين كلمة السر</button>' +
+      '<p class="small" style="margin-top:6px">الإيميل المسجل: <b dir="ltr">' + esc(shop.recovery || shop.email || '—') + '</b></p>' +
       '<div class="card" style="margin-top:14px"><div class="card-title"><span class="dot"></span>فواتير المحل</div>' +
       (rows || '<div class="empty">المحل لسه ما عملش فواتير.</div>') + '</div>';
   }
@@ -13247,6 +13268,14 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         toast(next ? 'المحل اتشغّل' : 'المحل اتوقف');
         render();
       }).catch(function (e) { tg.disabled = false; toast(ZS.friendly(e)); });
+    };
+    var rs = $('#resetShop');
+    if (rs) rs.onclick = function () {
+      var email = shop.recovery || shop.email || '';
+      if (!email || /@shops\.zeyadsoftware\.app$/.test(email)) { toast('المحل ده مش مسجل إيميل استعادة.'); return; }
+      rs.disabled = true;
+      ZS.sendReset(email).then(function () { toast('اتبعت لينك إعادة التعيين على ' + email); rs.disabled = false; })
+        .catch(function (e) { rs.disabled = false; toast(ZS.friendly(e)); });
     };
     var del = $('#delShop');
     if (del) del.onclick = function () {
@@ -13365,17 +13394,22 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     f.onsubmit = function (e) {
       e.preventDefault();
       var name = $('#sname').value.trim(), phone = $('#sphone').value.trim(), pass = $('#spass').value;
+      var rec = ($('#semail') && $('#semail').value.trim()) || '';
       var fail = function (msg) { $('#app').innerHTML = viewSignup(msg); wireSignup(); };
       if (name.length < 2) return fail('اكتب اسم المحل.');
       if (normPhone(phone).length < 8) return fail('اكتب رقم موبايل صحيح.');
+      if (rec && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rec)) return fail('الإيميل مش مظبوط.');
       if (pass.length < 6) return fail('كلمة السر ٦ حروف على الأقل.');
       var btn = $('button[type=submit]', f); if (btn) { btn.disabled = true; btn.textContent = 'بيعمل الحساب…'; }
-      var email = ZS.emailFor(phone);
+      var email = rec || ZS.emailFor(phone);
       var makeShop = function () {
         var uid = auth.uid;
         return store.createShop(uid, {
-          name: name, phone: normPhone(phone), email: email, authUid: uid,
+          name: name, phone: normPhone(phone), email: email, authUid: uid, recovery: rec || '',
           active: true, createdAt: Date.now(), nextNo: 1001
+        }).then(function () {
+          return store.setPhoneIndex(normPhone(phone), { email: email, uid: uid, createdAt: Date.now() })
+            .catch(function () { /* index is a convenience; login falls back to the derived address */ });
         }).then(function () {
           auth.role = 'shop'; ZS.saveAuth();
           toast('تم إنشاء الحساب');
@@ -13404,7 +13438,10 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       var fail = function (msg) { $('#app').innerHTML = viewLogin(msg); wireLogin(); };
       if (normPhone(phone).length < 8) return fail('اكتب رقم موبايل صحيح.');
       var btn = $('button[type=submit]', f); if (btn) { btn.disabled = true; btn.textContent = 'بيدخل…'; }
-      ZS.signIn(ZS.emailFor(phone), pass).then(function () {
+      var resolved = store.getPhoneIndex(normPhone(phone))
+        .then(function (ix) { return (ix && ix.email) || ZS.emailFor(phone); })
+        .catch(function () { return ZS.emailFor(phone); });
+      resolved.then(function (email) { return ZS.signIn(email, pass); }).then(function () {
         return store.getShop(auth.uid).then(function (shop) {
           if (!shop) { ZS.signOut(); return fail('الحساب مش موجود. اعمل حساب جديد.'); }
           if (shop.active === false) { ZS.signOut(); return fail('حساب المحل ده موقوف. كلم صاحب النظام.'); }
@@ -13412,6 +13449,29 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           go('#/app'); render();
         });
       }).catch(function (err) { fail(ZS.friendly(err)); });
+    };
+
+    var forgot = $('#forgotLink');
+    if (forgot) forgot.onclick = function (ev) {
+      ev.preventDefault();
+      var box = $('#resetBox');
+      box.innerHTML = '<div class="field"><label for="rphone">رقم الموبايل بتاع المحل</label><input id="rphone" type="tel" inputmode="tel" placeholder="01xxxxxxxxx"></div>' +
+        '<button class="btn btn-ghost" id="doReset">ابعت لينك إعادة التعيين</button>';
+      $('#doReset').onclick = function () {
+        var ph = ($('#rphone').value || '').trim();
+        if (normPhone(ph).length < 8) { toast('اكتب رقم صحيح'); return; }
+        box.innerHTML = '<div class="small">بجيب بيانات الحساب…</div>';
+        store.getPhoneIndex(normPhone(ph)).then(function (ix) {
+          var email = (ix && ix.email) || ZS.emailFor(ph);
+          if (/@shops\.zeyadsoftware\.app$/.test(email)) {
+            box.innerHTML = '<div class="err">الحساب ده معمول برقم موبايل بس ومفيش عليه إيميل استعادة. كلم صاحب النظام يظبطهولك.</div>';
+            return;
+          }
+          return ZS.sendReset(email).then(function () {
+            box.innerHTML = '<div class="ok-box">✓ بعتنا لينك إعادة تعيين كلمة السر على <b dir="ltr">' + esc(email) + '</b>. افتح الإيميل واعمل كلمة سر جديدة، وبعدها ادخل بيها من هنا.</div>';
+          });
+        }).catch(function (e) { box.innerHTML = '<div class="err">' + esc(ZS.friendly(e)) + '</div>'; });
+      };
     };
   }
 
