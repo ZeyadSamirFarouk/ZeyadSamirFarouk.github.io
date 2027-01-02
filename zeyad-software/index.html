@@ -110,7 +110,7 @@ table.items td.num{direction:ltr;font-variant-numeric:tabular-nums}
 .total-row{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
 .total-row .lbl{font-weight:700;color:var(--navy);font-size:14px}
 .total-row .amt{font-family:'Kufam',sans-serif;font-weight:700;font-size:19px;color:var(--navy)}
-.total-row .amt small{font-size:12px;color:var(--muted);font-weight:700}
+.total-row .amt small{font-size:12px;color:var(--muted);font-weight:700;margin-inline-start:5px;vertical-align:2px}
 .qr-block{display:flex;align-items:center;gap:12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .qr-block .qr{width:132px;height:132px;flex:0 0 auto;border-radius:10px;border:1px solid var(--line);padding:6px;background:#fff}
 .qr-block .qr svg{width:100%;height:100%;display:block}
@@ -189,6 +189,12 @@ table.items td.num{direction:ltr;font-variant-numeric:tabular-nums}
   .inv{box-shadow:none;border:1px solid #ccc}
   .card{box-shadow:none}
 }
+
+/* co-branding: system brand stays, shop name sits beside it */
+.brand-shop{font-family:'Kufam',sans-serif;font-weight:700;font-size:13px;color:var(--gold-2);margin-inline-start:5px}
+.inv-head .shop .cobrand{font-family:'Cairo',sans-serif;font-weight:600;font-size:10.5px;color:#E7C766;opacity:.9;
+  border:1px solid rgba(231,199,102,.45);border-radius:999px;padding:1px 7px;margin-inline-start:6px;letter-spacing:.2px;direction:ltr}
+@media print{.brand-shop,.inv-head .shop .cobrand{color:#8a6d1f !important;border-color:#c9a227 !important}}
 </style>
 </head>
 <body>
@@ -12594,6 +12600,206 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 /***/ })
 /******/ ])["default"];
 });</script>
+<script>/* Zeyad Software — Firebase layer (Auth + Firestore over REST, no SDK) */
+(function () {
+  'use strict';
+  var KEY = 'AIzaSyDM-p7lJT9BUNtPAjjbgin5vxyIDnmWxIc';
+  var HOST = 'https://firestore.googleapis.com/v1/projects/zeyad-software/databases/(default)/documents';
+  var IDT = 'https://identitytoolkit.googleapis.com/v1/accounts:';
+  var OWNER_EMAIL = 'owner@zeyadsoftware.app';
+  var AUTH_KEY = 'zs.auth.v2';
+
+  var auth = { role: null, uid: null, idToken: null, refreshToken: null, email: null, exp: 0 };
+
+  function loadAuth() {
+    try {
+      var a = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null');
+      if (a && a.refreshToken) {
+        auth.role = a.role || null; auth.uid = a.uid || null; auth.idToken = a.idToken || null;
+        auth.refreshToken = a.refreshToken; auth.email = a.email || null; auth.exp = a.exp || 0;
+        return auth;
+      }
+    } catch (e) {}
+    auth.role = null; auth.uid = null; auth.idToken = null; auth.refreshToken = null; auth.email = null; auth.exp = 0;
+    return auth;
+  }
+  function saveAuth() { try { localStorage.setItem(AUTH_KEY, JSON.stringify(auth)); } catch (e) {} }
+  function clearAuth() {
+    auth.role = null; auth.uid = null; auth.idToken = null; auth.refreshToken = null; auth.email = null; auth.exp = 0;
+    try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
+  }
+
+  function normPhone(raw) {
+    var d = String(raw || '').replace(/[^\d+]/g, '');
+    if (d.indexOf('+') === 0) return d.slice(1);
+    if (d.indexOf('00') === 0) return d.slice(2);
+    if (d.indexOf('0') === 0) return '20' + d.slice(1);
+    if (d.length === 10 && d[0] === '1') return '20' + d;
+    return d;
+  }
+  function emailFor(phone) { return normPhone(phone) + '@shops.zeyadsoftware.app'; }
+
+  function fail(code, msg) { var e = new Error(msg || code); e.code = code; throw e; }
+
+  function authCall(path, body) {
+    return fetch(IDT + path + '?key=' + KEY, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok || !j.idToken) {
+          var m = (j && j.error && j.error.message) || 'AUTH_FAILED';
+          fail(m, m);
+        }
+        auth.idToken = j.idToken;
+        auth.refreshToken = j.refreshToken || auth.refreshToken;
+        auth.uid = j.localId || j.userId || auth.uid;
+        auth.email = j.email || auth.email;
+        auth.exp = Date.now() + (Number(j.expiresIn) || 3600) * 1000 - 90000;
+        saveAuth();
+        return j;
+      });
+    });
+  }
+
+  function refresh() {
+    if (!auth.refreshToken) return Promise.reject(Object.assign(new Error('NO_SESSION'), { code: 'NO_SESSION' }));
+    return fetch('https://securetoken.googleapis.com/v1/token?key=' + KEY, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(auth.refreshToken)
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok || !j.id_token) { fail('NO_SESSION', 'NO_SESSION'); }
+        auth.idToken = j.id_token;
+        auth.refreshToken = j.refresh_token || auth.refreshToken;
+        auth.exp = Date.now() + (Number(j.expires_in) || 3600) * 1000 - 90000;
+        saveAuth();
+        return j;
+      });
+    });
+  }
+
+  /* ---- firestore value encoding ---- */
+  function encVal(v) {
+    if (v === null || v === undefined) return { nullValue: null };
+    if (typeof v === 'string') return { stringValue: v };
+    if (typeof v === 'boolean') return { booleanValue: v };
+    if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+    if (Array.isArray(v)) return { arrayValue: { values: v.map(encVal) } };
+    if (typeof v === 'object') { var f = {}; for (var k in v) if (v[k] !== undefined) f[k] = encVal(v[k]); return { mapValue: { fields: f } }; }
+    return { stringValue: String(v) };
+  }
+  function encDoc(o) { var f = {}; for (var k in o) if (o[k] !== undefined) f[k] = encVal(o[k]); return { fields: f }; }
+  function decVal(v) {
+    if (!v) return null;
+    if ('stringValue' in v) return v.stringValue;
+    if ('integerValue' in v) return Number(v.integerValue);
+    if ('doubleValue' in v) return Number(v.doubleValue);
+    if ('booleanValue' in v) return v.booleanValue;
+    if ('nullValue' in v) return null;
+    if ('timestampValue' in v) return v.timestampValue;
+    if ('arrayValue' in v) return (v.arrayValue.values || []).map(decVal);
+    if ('mapValue' in v) { var o = {}, f = v.mapValue.fields || {}; for (var k in f) o[k] = decVal(f[k]); return o; }
+    return null;
+  }
+  function decDoc(d) {
+    var o = {}, f = d.fields || {};
+    for (var k in f) o[k] = decVal(f[k]);
+    o.id = String(d.name || '').split('/').pop();
+    return o;
+  }
+
+  function fsErr(j, status) {
+    var st = (j && j.error && j.error.status) || ('HTTP_' + status);
+    var e = new Error(st); e.status = status; e.code = st; throw e;
+  }
+
+  function fsFetch(path, opts) {
+    opts = opts || {};
+    function run() {
+      var headers = { 'Content-Type': 'application/json' };
+      if (auth.idToken) headers['Authorization'] = 'Bearer ' + auth.idToken;
+      return fetch(HOST + path, {
+        method: opts.method || 'GET', headers: headers,
+        body: opts.body ? JSON.stringify(opts.body) : undefined
+      });
+    }
+    var p = (auth.refreshToken && Date.now() > auth.exp) ? refresh().then(run) : Promise.resolve().then(run);
+    return p.then(function (res) {
+      if (res.status === 401 && auth.refreshToken) return refresh().then(run);
+      return res;
+    });
+  }
+
+  function readOne(res) {
+    if (res.status === 404) return null;
+    return res.json().then(function (j) {
+      if (!res.ok) fsErr(j, res.status);
+      return decDoc(j);
+    });
+  }
+  function readList(res) {
+    return res.json().then(function (j) {
+      if (!res.ok) fsErr(j, res.status);
+      return (j.documents || []).map(decDoc);
+    });
+  }
+  function readOk(res) {
+    return res.json().then(function (j) {
+      if (!res.ok) fsErr(j, res.status);
+      return j;
+    });
+  }
+
+  var store = {
+    listShops: function () { return fsFetch('/shops?pageSize=300').then(readList); },
+    getShop: function (id) { return fsFetch('/shops/' + encodeURIComponent(id)).then(readOne); },
+    createShop: function (id, data) {
+      return fsFetch('/shops?documentId=' + encodeURIComponent(id), { method: 'POST', body: encDoc(data) }).then(readOk);
+    },
+    patchShop: function (id, data) {
+      return fsFetch('/shops/' + encodeURIComponent(id), { method: 'PATCH', body: encDoc(data) }).then(readOk);
+    },
+    deleteShop: function (id) {
+      return fsFetch('/shops/' + encodeURIComponent(id), { method: 'DELETE' }).then(function (res) {
+        if (res.status === 404) return true;
+        return res.json().then(function (j) { if (!res.ok) fsErr(j, res.status); return true; });
+      });
+    },
+    listInvoices: function (shopId) { return fsFetch('/shops/' + encodeURIComponent(shopId) + '/invoices?pageSize=300').then(readList); },
+    getInvoice: function (shopId, no) {
+      return fsFetch('/shops/' + encodeURIComponent(shopId) + '/invoices/' + encodeURIComponent(no)).then(readOne);
+    },
+    createInvoice: function (shopId, no, data) {
+      return fsFetch('/shops/' + encodeURIComponent(shopId) + '/invoices?documentId=' + encodeURIComponent(no), { method: 'POST', body: encDoc(data) }).then(readOk);
+    },
+    deleteInvoice: function (shopId, no) {
+      return fsFetch('/shops/' + encodeURIComponent(shopId) + '/invoices/' + encodeURIComponent(no), { method: 'DELETE' }).then(readOk);
+    }
+  };
+
+  function friendly(e) {
+    var m = String((e && (e.code || e.message)) || '');
+    if (/EMAIL_EXISTS/i.test(m)) return 'الرقم ده معمول بيه حساب بالفعل. جرّب تدخل.';
+    if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/i.test(m)) return 'الرقم أو كلمة السر مش مظبوطين.';
+    if (/WEAK_PASSWORD/i.test(m)) return 'كلمة السر لازم ٦ حروف على الأقل.';
+    if (/TOO_MANY_ATTEMPTS/i.test(m)) return 'محاولات كتير. استنى شوية وجرّب تاني.';
+    if (/PERMISSION_DENIED|UNAUTHENTICATED/i.test(m)) return 'مش مسموح بالعملية دي.';
+    if (/NO_SESSION/i.test(m)) return 'الجلسة انتهت. سجّل دخول تاني.';
+    if (/Failed to fetch|NETWORK|network/i.test(m)) return 'مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.';
+    return 'حصل خطأ: ' + m.slice(0, 90);
+  }
+
+  window.ZS = {
+    auth: auth, AUTH_KEY: AUTH_KEY, OWNER_EMAIL: OWNER_EMAIL,
+    loadAuth: loadAuth, saveAuth: saveAuth, clearAuth: clearAuth,
+    normPhone: normPhone, emailFor: emailFor,
+    signUp: function (email, pass) { return authCall('signUp', { email: email, password: pass, returnSecureToken: true }); },
+    signIn: function (email, pass) { return authCall('signInWithPassword', { email: email, password: pass, returnSecureToken: true }); },
+    signOut: function () { clearAuth(); },
+    store: store, friendly: friendly
+  };
+})();
+</script>
 <script>/* Zeyad Software — نظام فواتير لمحلات الذهب والمجوهرات */
 (function () {
   'use strict';
@@ -12602,22 +12808,15 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
-  /* ============ storage ============ */
-  var DB_KEY = 'zs.db.v1';
-  function db() {
-    try {
-      var d = JSON.parse(localStorage.getItem(DB_KEY));
-      if (d && d.shops) { if (!('owner' in d)) d.owner = null; if (!('ownerSession' in d)) d.ownerSession = false; if (!('ownerReturn' in d)) d.ownerReturn = false; return d; }
-    } catch (e) {}
-    return { shops: [], session: null, owner: null, ownerSession: false, ownerReturn: false };
-  }
-  function saveDb(d) { localStorage.setItem(DB_KEY, JSON.stringify(d)); }
-  function currentShop() { var d = db(); for (var i = 0; i < d.shops.length; i++) if (d.shops[i].id === d.session) return d.shops[i]; return null; }
-  function invKey(id) { return 'zs.inv.' + id; }
-  function invoices(id) { try { return JSON.parse(localStorage.getItem(invKey(id))) || []; } catch (e) { return []; } }
-  function saveInvoices(id, arr) { localStorage.setItem(invKey(id), JSON.stringify(arr)); }
+  /* ============ data layer: Firebase Auth + Firestore ============ */
+  var ZS = window.ZS;
+  var store = ZS.store;
+  var auth = ZS.auth;
+  ZS.loadAuth();
+
   function copies() { try { return JSON.parse(localStorage.getItem('zs.copies')) || []; } catch (e) { return []; } }
   function saveCopies(a) { localStorage.setItem('zs.copies', JSON.stringify(a)); }
+  function normPhone(p) { return ZS.normPhone(p); }
 
   /* ============ encoding ============ */
   function b64uEnc(bytes) {
@@ -12679,20 +12878,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     t.textContent = msg; t.classList.add('on');
     clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('on'); }, 2400);
   }
-  function uid() { return 'shop_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function go(hash) { location.hash = hash; }
-  function normPhone(raw) {
-    var d = String(raw || '').replace(/[^\d+]/g, '');
-    if (d.indexOf('+') === 0) return d.slice(1);
-    if (d.indexOf('00') === 0) return d.slice(2);
-    if (d.indexOf('0') === 0) return '20' + d.slice(1);
-    if (d.length === 10 && d[0] === '1') return '20' + d;
-    return d;
+  function loadingCard(txt) {
+    return '<div class="card" style="text-align:center"><div class="small">' + esc(txt || 'بجيب البيانات…') + '</div></div>';
   }
-  function sha256hex(str) {
-    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)).then(function (buf) {
-      return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
-    });
+  function errCard(e) {
+    return brandBar() + '<div class="card"><div class="err">' + esc(ZS.friendly(e)) + '</div>' +
+      '<button class="btn btn-ghost" onclick="location.reload()">جرّب تاني</button></div>';
   }
   function qrSvg(text) {
     var qr = qrcode(0, 'M');
@@ -12705,11 +12897,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     '<path d="M6.5 6.2h11M17.5 6.2 6.5 17.8M6.5 17.8h11" stroke="#E7C766" stroke-width="2.2" stroke-linecap="round"/>' +
     '<circle cx="19" cy="17.8" r="1.4" fill="#C9A227"/></svg>';
 
-  function brandBar(right) {
+  /* Zeyad Software stays the system brand; the shop name sits beside it */
+  function brandBar(right, shopName) {
+    var co = shopName ? '<span class="brand-shop" dir="rtl">· ' + esc(shopName) + '</span>' : '';
     return '<div class="topbar no-print">' +
       '<a class="brand" href="#/">' +
       '<span class="mark">' + MARK + '</span>' +
-      '<span><span class="brand-name">Zeyad Software</span><br><span class="brand-sub">نظام فواتير لمحلات الذهب</span></span>' +
+      '<span><span class="brand-name">Zeyad Software</span>' + co + '<br><span class="brand-sub">نظام فواتير لمحلات الذهب</span></span>' +
       '</a>' + (right || '') + '</div>';
   }
 
@@ -12720,7 +12914,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       return '<tr><td>' + esc(it[0]) + '</td><td class="num">' + esc(it[1]) + '</td><td class="num">' + (Number(it[2]) || 0) + '</td><td class="num">' + fmt(it[3]) + '</td></tr>';
     }).join('');
     return '<div class="inv">' +
-      '<div class="inv-head"><div class="shop"><span class="ring"></span>' + esc(d.s) + '</div><div class="kind">فاتورة مبيعات</div></div>' +
+      '<div class="inv-head"><div class="shop"><span class="ring"></span>' + esc(d.s) +
+      '<small class="cobrand">Zeyad Software</small></div><div class="kind">فاتورة مبيعات</div></div>' +
       '<div class="inv-body">' +
       (opts.badge || '') +
       '<div class="meta">' +
@@ -12733,7 +12928,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<div class="total-row"><span class="lbl">الإجمالي</span><span class="amt">' + fmt(d.g) + ' <small>ج.م</small></span></div>' +
       (opts.qr ? '<div class="qr-block"><div class="qr">' + qrSvg(opts.qr) + '</div>' +
         '<div class="qr-note"><b>امسح الكود للتحقق من الفاتورة</b><br>الكود بيفتح صفحة باسم المحل فيها بيانات الفاتورة زي ما هي متسجلة.</div></div>' : '') +
-      '<div class="foot-brand">صادرة من نظام <b>Zeyad Software</b>' + (opts.footExtra || '') + '</div>' +
+      '<div class="foot-brand">صادرة من نظام <b>Zeyad Software</b> باسم <b>' + esc(d.s) + '</b>' + (opts.footExtra || '') + '</div>' +
       '</div></div>';
   }
 
@@ -12766,7 +12961,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<form id="signupForm">' +
       '<div class="field"><label for="sname">اسم المحل</label><input id="sname" type="text" placeholder="مثال: محل المجوهرات" autocomplete="organization"></div>' +
       '<div class="field"><label for="sphone">رقم الموبايل</label><input id="sphone" type="tel" placeholder="01xxxxxxxxx" inputmode="tel" autocomplete="tel"></div>' +
-      '<div class="field"><label for="spass">كلمة السر</label><input id="spass" type="password" placeholder="٦ حروف على الأقل" autocomplete="new-password"><div class="hint">كلمة السر بتتخزن مشفرة على الجهاز، ومحدش يشوفها.</div></div>' +
+      '<div class="field"><label for="spass">كلمة السر</label><input id="spass" type="password" placeholder="٦ حروف على الأقل" autocomplete="new-password"><div class="hint">حسابك محفوظ على سيرفر آمن، وتقدر تدخل بيه من أي موبايل أو كمبيوتر.</div></div>' +
       '<button class="btn btn-primary" type="submit">اعمل حساب المحل</button>' +
       '</form>' +
       '<div class="divider"></div><p class="small" style="text-align:center">عندك حساب؟ <a class="link" href="#/login">دخول</a></p>' +
@@ -12787,20 +12982,21 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '</div>';
   }
 
-  function viewDashboard(shop) {
-    var list = invoices(shop.id);
-    var today = new Date(); today.setHours(0, 0, 0, 0);
-    var todayList = list.filter(function (x) { return x.ts >= today.getTime(); });
-    var todayTotal = todayList.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
-    var rows = list.slice(0, 8).map(function (x) {
-      return '<a class="inv-row" href="#/app/inv/' + x.no + '">' +
+  function invRows(list, hrefBase) {
+    return list.map(function (x) {
+      return '<a class="inv-row" href="' + hrefBase + x.no + '">' +
         '<span class="no">#' + x.no + '</span>' +
         '<span class="who">' + esc(x.customer || 'بدون اسم') + '<br><span class="when">' + fmtDate(x.ts) + '</span></span>' +
         '<span class="amt">' + fmt(x.total) + '</span></a>';
     }).join('');
-    var od = db();
-    var ownerBtn = od.ownerReturn ? '<a class="icon-btn no-print" href="#/owner" title="لوحة المالك" aria-label="لوحة المالك">★</a>' : '';
-    return brandBar('<span style="display:flex;gap:8px">' + ownerBtn + '<button class="icon-btn no-print" id="logout" title="خروج" aria-label="خروج">⏏</button></span>') +
+  }
+
+  function viewDashboard(shop, list) {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var todayList = list.filter(function (x) { return x.ts >= today.getTime(); });
+    var todayTotal = todayList.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
+    var rows = invRows(list.slice(0, 8), '#/app/inv/');
+    return brandBar('<button class="icon-btn no-print" id="logout" title="خروج" aria-label="خروج">⏏</button>', shop.name) +
       '<div class="shop-line"><div><h2>' + esc(shop.name) + '</h2><span class="small">حساب محل · Zeyad Software</span></div></div>' +
       '<div class="stats">' +
       '<div class="stat"><div class="l">فواتير النهاردة</div><div class="n">' + fmt(todayList.length) + '</div></div>' +
@@ -12816,18 +13012,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<div class="card-title"><span class="dot"></span>آخر الفواتير</div>' +
       (rows || '<div class="empty">لسه مفيش فواتير. اضغط «فاتورة جديدة» وابدأ.</div>') +
       '</div>' +
-      '<p class="small" style="text-align:center">صفحة الزبون بتفتح من كود الفاتورة — جرّب تمسح كود أي فاتورة بموبايلك.</p>';
+      '<p class="small" style="text-align:center">فواتيرك متخزنة على السيرفر — نفس الحساب بيفتح من أي موبايل.</p>';
   }
 
-  function viewAllInvoices(shop) {
-    var list = invoices(shop.id);
-    var rows = list.map(function (x) {
-      return '<a class="inv-row" href="#/app/inv/' + x.no + '">' +
-        '<span class="no">#' + x.no + '</span>' +
-        '<span class="who">' + esc(x.customer || 'بدون اسم') + '<br><span class="when">' + fmtDate(x.ts) + '</span></span>' +
-        '<span class="amt">' + fmt(x.total) + '</span></a>';
-    }).join('');
-    return brandBar('<a class="icon-btn no-print" href="#/app" aria-label="رجوع">→</a>') +
+  function viewAllInvoices(shop, list) {
+    var rows = invRows(list, '#/app/inv/');
+    return brandBar('<a class="icon-btn no-print" href="#/app" aria-label="رجوع">→</a>', shop.name) +
       '<div class="shop-line"><h2>كل الفواتير</h2><span class="chip">' + list.length + ' فاتورة</span></div>' +
       '<div class="card">' + (rows || '<div class="empty">مفيش فواتير لسه.</div>') + '</div>';
   }
@@ -12851,7 +13041,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   function viewNewInvoice(shop, err) {
-    return brandBar('<a class="icon-btn no-print" href="#/app" aria-label="رجوع">→</a>') +
+    return brandBar('<a class="icon-btn no-print" href="#/app" aria-label="رجوع">→</a>', shop.name) +
       '<div class="shop-line"><h2>فاتورة جديدة</h2><span class="chip">' + esc(shop.name) + '</span></div>' +
       (err ? '<div class="err">' + esc(err) + '</div>' : '') +
       '<form id="invForm">' +
@@ -12867,12 +13057,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<button class="btn btn-ghost btn-sm" type="button" id="addItem" style="width:100%">+ إضافة صنف</button></div>' +
       '<div class="total-bar"><div><div class="t">الإجمالي</div><div class="a" id="totalTxt">0 ج.م</div></div><div class="t" id="cntTxt">0 صنف</div></div>' +
       '<div style="height:12px"></div>' +
-      '<button class="btn btn-primary" type="submit">حفظ وإصدار الفاتورة</button>' +
+      '<button class="btn btn-primary" type="submit" id="saveInv">حفظ وإصدار الفاتورة</button>' +
       '</form>';
   }
 
   function viewInvoiceDetail(shop, inv) {
-    return brandBar('<a class="icon-btn no-print" href="#/app" aria-label="رجوع">→</a>') +
+    return brandBar('<a class="icon-btn no-print" href="#/app" aria-label="رجوع">→</a>', shop.name) +
       '<div class="shop-line"><h2>فاتورة #' + inv.no + '</h2><span class="chip" dir="ltr">' + fmtDate(inv.ts) + '</span></div>' +
       invoiceCard({
         s: shop.name, n: inv.no, t: inv.ts, c: inv.customer, p: inv.pay,
@@ -12902,7 +13092,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     }
     var d = res.data;
     var saved = copies().some(function (c) { return c === code; });
-    return brandBar('<span class="chip no-print">فاتورة موثقة</span>') +
+    return brandBar('<span class="chip no-print">فاتورة موثقة</span>', d.s) +
       '<div class="issued">✓ فاتورة صادرة من النظام</div>' +
       invoiceCard(d, { footExtra: ' · ' + fmtDate(d.t) }) +
       '<div style="height:14px"></div>' +
@@ -12916,7 +13106,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           '<button class="btn btn-primary" id="sendCode">ابعتلي كود التأكيد</button>' +
           '<div id="codeStep"></div>') +
       '</div>' +
-      '<p class="small" style="text-align:center">الفاتورة دي صادرة من نظام <b>Zeyad Software</b> باسم ' + esc(d.s) + '.</p>';
+      '<p class="small" style="text-align:center">الفاتورة دي صادرة من نظام <b>Zeyad Software</b> باسم <b>' + esc(d.s) + '</b>.</p>';
   }
 
   function viewMyCopies() {
@@ -12936,7 +13126,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
 
   function viewVerify(shop, mode) {
     mode = mode || 'cam';
-    return brandBar('<a class="icon-btn no-print" href="#/app" aria-label="رجوع">→</a>') +
+    return brandBar('<a class="icon-btn no-print" href="#/app" aria-label="رجوع">→</a>', shop.name) +
       '<div class="shop-line"><h2>التحقق من فاتورة</h2></div>' +
       '<div class="tabs no-print"><button data-mode="cam" class="' + (mode === 'cam' ? 'on' : '') + '">كاميرا</button>' +
       '<button data-mode="code" class="' + (mode === 'code' ? 'on' : '') + '">كود / لينك</button></div>' +
@@ -12955,31 +13145,23 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<div id="vres"></div>';
   }
 
-
   /* ============ owner console ============ */
-  function shopStats(id) {
-    var l = invoices(id);
-    return { count: l.length, total: l.reduce(function (a, x) { return a + (Number(x.total) || 0); }, 0) };
-  }
-
-  function viewOwnerLogin(err, setup) {
+  function viewOwnerLogin(err) {
     return brandBar('<a class="icon-btn no-print" href="#/" aria-label="رجوع">→</a>') +
-      '<div class="hero"><h1 style="font-size:22px">' + (setup ? 'إعداد حساب المالك' : 'دخول المالك') + '</h1>' +
-      '<p>' + (setup ? 'ده حسابك انت كصاحب النظام. بيه تشوف كل المحلات اللي على الجهاز، فواتيرها ومبيعاتها.' : 'حساب صاحب النظام — كل المحلات في مكان واحد.') + '</p></div>' +
+      '<div class="hero"><h1 style="font-size:22px">دخول المالك</h1>' +
+      '<p>حساب صاحب النظام — بيه تشوف كل المحلات اللي على النظام، فواتيرها ومبيعاتها.</p></div>' +
       '<div class="card">' + (err ? '<div class="err">' + esc(err) + '</div>' : '') +
       '<form id="ownerForm">' +
-      (setup ? '<div class="field"><label for="oname">اسمك</label><input id="oname" type="text" placeholder="زياد سمير"></div>' : '') +
       '<div class="field"><label for="opass">كلمة سر المالك</label><input id="opass" type="password" placeholder="كلمة السر" autocomplete="current-password"></div>' +
-      (setup ? '<div class="field"><label for="opass2">تأكيد كلمة السر</label><input id="opass2" type="password" placeholder="نفس كلمة السر"></div>' : '') +
-      '<button class="btn btn-primary" type="submit">' + (setup ? 'اعمل حساب المالك' : 'دخول') + '</button>' +
+      '<button class="btn btn-primary" type="submit">دخول</button>' +
       '</form></div>';
   }
 
-  function viewOwnerDashboard(d) {
+  function viewOwnerDashboard(shops, stats) {
     var totalInv = 0, totalSales = 0;
-    d.shops.forEach(function (s) { var st = shopStats(s.id); totalInv += st.count; totalSales += st.total; });
-    var rows = d.shops.map(function (s) {
-      var st = shopStats(s.id);
+    shops.forEach(function (s) { var st = stats[s.id] || { count: 0, total: 0 }; totalInv += st.count; totalSales += st.total; });
+    var rows = shops.map(function (s) {
+      var st = stats[s.id] || { count: 0, total: 0 };
       return '<a class="inv-row" href="#/owner/shop/' + s.id + '">' +
         '<span class="who"><b style="color:var(--navy)">' + esc(s.name) + '</b>' +
         (s.active === false ? '<span class="chip" style="background:#FBEAEA;color:#B4232A">موقوف</span>' : '<span class="chip">نشط</span>') +
@@ -12989,26 +13171,25 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     return brandBar('<button class="icon-btn no-print" id="ownerLogout" title="خروج" aria-label="خروج">⏏</button>') +
       '<div class="shop-line"><div><h2>لوحة المالك</h2><span class="small">Zeyad Software · كل المحلات</span></div></div>' +
       '<div class="stats">' +
-      '<div class="stat"><div class="l">محلات مشتركة</div><div class="n">' + fmt(d.shops.length) + '</div></div>' +
+      '<div class="stat"><div class="l">محلات مشتركة</div><div class="n">' + fmt(shops.length) + '</div></div>' +
       '<div class="stat"><div class="l">فواتير صادرة</div><div class="n">' + fmt(totalInv) + '</div></div>' +
       '</div>' +
       '<div class="card"><div class="card-title"><span class="dot"></span>إجمالي المبيعات على النظام</div>' +
       '<div style="font-family:Kufam,sans-serif;font-size:26px;color:var(--navy)">' + fmt(totalSales) + ' <small style="font-size:13px;color:var(--muted)">ج.م</small></div></div>' +
       '<div class="card"><div class="card-title"><span class="dot"></span>المحلات</div>' +
       (rows || '<div class="empty">لسه مفيش محلات. أي محل بيعمل حساب بيظهر هنا.</div>') + '</div>' +
-      '<p class="small" style="text-align:center">المحلات والفواتير متخزنة على الجهاز ده. ربط قاعدة بيانات مركزية بيخلي نفس الحساب يفتح من أي موبايل — الخطوة الجاية.</p>';
+      '<p class="small" style="text-align:center">المحلات والفواتير متخزنة على قاعدة بيانات مركزية (Firebase) — نفس الحساب بيفتح من أي جهاز.</p>';
   }
 
-  function viewOwnerShop(shop) {
-    var st = shopStats(shop.id);
-    var list = invoices(shop.id);
+  function viewOwnerShop(shop, list) {
+    var st = { count: list.length, total: list.reduce(function (a, x) { return a + (Number(x.total) || 0); }, 0) };
     var rows = list.map(function (x) {
       return '<a class="inv-row" href="#/owner/shop/' + shop.id + '/inv/' + x.no + '">' +
         '<span class="no">#' + x.no + '</span>' +
         '<span class="who">' + esc(x.customer || 'بدون اسم') + '<br><span class="when">' + fmtDate(x.ts) + '</span></span>' +
         '<span class="amt">' + fmt(x.total) + '</span></a>';
     }).join('');
-    return brandBar('<a class="icon-btn no-print" href="#/owner" aria-label="رجوع">→</a>') +
+    return brandBar('<a class="icon-btn no-print" href="#/owner" aria-label="رجوع">→</a>', shop.name) +
       '<div class="shop-line"><div><h2>' + esc(shop.name) +
       (shop.active === false ? '<span class="chip" style="background:#FBEAEA;color:#B4232A">موقوف</span>' : '<span class="chip">نشط</span>') +
       '</h2><span class="small" dir="ltr">' + esc(shop.phone) + '</span></div></div>' +
@@ -13016,8 +13197,6 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       '<div class="stat"><div class="l">فواتير</div><div class="n">' + fmt(st.count) + '</div></div>' +
       '<div class="stat"><div class="l">إجمالي المبيعات</div><div class="n">' + fmt(st.total) + '</div></div>' +
       '</div>' +
-      '<a class="btn btn-primary" href="#/app" id="enterShop">دخول كحساب المحل</a>' +
-      '<div style="height:10px"></div>' +
       '<div class="btn-row">' +
       '<button class="btn btn-ghost" id="toggleShop">' + (shop.active === false ? 'تشغيل المحل' : 'إيقاف المحل') + '</button>' +
       '<button class="btn btn-ghost" id="delShop" style="color:var(--red)">حذف المحل</button>' +
@@ -13027,63 +13206,58 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   }
 
   function viewOwnerInvoice(shop, inv) {
-    return brandBar('<a class="icon-btn no-print" href="#/owner/shop/' + shop.id + '" aria-label="رجوع">→</a>') +
+    return brandBar('<a class="icon-btn no-print" href="#/owner/shop/' + shop.id + '" aria-label="رجوع">→</a>', shop.name) +
       '<div class="shop-line"><h2>' + esc(shop.name) + ' · #' + inv.no + '</h2><span class="chip" dir="ltr">' + fmtDate(inv.ts) + '</span></div>' +
       invoiceCard({ s: shop.name, n: inv.no, t: inv.ts, c: inv.customer, p: inv.pay,
         i: inv.items.map(function (x) { return [x.d, x.k, x.w, x.v]; }), g: inv.total }, { qr: invoiceUrl(inv.code) }) +
       '<div style="height:12px"></div><a class="btn btn-ghost no-print" href="' + invoiceUrl(inv.code) + '" target="_blank" rel="noopener">شوف صفحة الزبون</a>';
   }
 
-  function wireOwner(setup) {
+  function wireOwner() {
     var f = $('#ownerForm');
+    if (!f) return;
     f.onsubmit = function (e) {
       e.preventDefault();
-      var fail = function (m) { $('#app').innerHTML = viewOwnerLogin(m, setup); wireOwner(setup); };
+      var fail = function (m) { $('#app').innerHTML = viewOwnerLogin(m); wireOwner(); };
       var pass = $('#opass').value;
-      if (setup) {
-        var name = $('#oname').value.trim();
-        if (name.length < 2) return fail('اكتب اسمك.');
-        if (pass.length < 6) return fail('كلمة السر ٦ حروف على الأقل.');
-        if (pass !== $('#opass2').value) return fail('كلمتين السر مش زي بعض.');
-        sha256hex('owner|' + pass).then(function (h) {
-          var d = db(); d.owner = { name: name, pass: h, createdAt: Date.now() }; d.ownerSession = true; saveDb(d);
-          toast('تم إنشاء حساب المالك'); go('#/owner');
-        });
-        return;
-      }
-      sha256hex('owner|' + pass).then(function (h) {
-        var d = db();
-        if (!d.owner || d.owner.pass !== h) return fail('كلمة السر مش مظبوطة.');
-        d.ownerSession = true; saveDb(d); go('#/owner');
-      });
+      if (pass.length < 6) return fail('كلمة السر ٦ حروف على الأقل.');
+      var btn = $('button[type=submit]', f); if (btn) { btn.disabled = true; btn.textContent = 'بيدخل…'; }
+      ZS.signIn(ZS.OWNER_EMAIL, pass).then(function () {
+        auth.role = 'owner'; ZS.saveAuth();
+        toast('أهلاً يا صاحب النظام');
+        render();
+      }).catch(function (err) { fail(ZS.friendly(err)); });
     };
   }
 
   function wireOwnerDash() {
     var lo = $('#ownerLogout');
-    if (lo) lo.onclick = function () { var d = db(); d.ownerSession = false; saveDb(d); go('#/'); };
+    if (lo) lo.onclick = function () { ZS.signOut(); go('#/'); render(); };
   }
 
   function wireOwnerShop(shop) {
-    var enter = $('#enterShop');
-    if (enter) enter.onclick = function () {
-      var d = db(); d.session = shop.id; d.ownerSession = false; d.ownerReturn = true; saveDb(d);
-    };
     var tg = $('#toggleShop');
     if (tg) tg.onclick = function () {
-      var d = db(); var s2 = d.shops.filter(function (x) { return x.id === shop.id; })[0];
-      s2.active = (s2.active === false); saveDb(d); render();
-      toast(s2.active === false ? 'المحل اتوقف' : 'المحل اتشغّل');
+      tg.disabled = true;
+      var next = (shop.active === false);
+      store.patchShop(shop.id, {
+        name: shop.name, phone: shop.phone, authUid: shop.authUid, email: shop.email,
+        active: next, createdAt: shop.createdAt
+      }).then(function () {
+        toast(next ? 'المحل اتشغّل' : 'المحل اتوقف');
+        render();
+      }).catch(function (e) { tg.disabled = false; toast(ZS.friendly(e)); });
     };
     var del = $('#delShop');
     if (del) del.onclick = function () {
       if (!confirm('متأكد إنك عايز تحذف ' + shop.name + ' وكل فواتيره؟')) return;
-      var d = db(); d.shops = d.shops.filter(function (x) { return x.id !== shop.id; }); saveDb(d);
-      localStorage.removeItem(invKey(shop.id)); toast('المحل اتحذف'); go('#/owner');
+      del.disabled = true;
+      store.deleteShop(shop.id).then(function () { toast('المحل اتحذف'); go('#/owner'); render(); })
+        .catch(function (e) { del.disabled = false; toast(ZS.friendly(e)); });
     };
   }
 
-  /* ============ render + wire ============ */
+  /* ============ render ============ */
   var camStream = null;
   function stopCam() {
     if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
@@ -13096,95 +13270,148 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var app = $('#app');
     stopCam();
 
-    // public customer page
     if (parts[0] === 'i' && parts[1]) { app.innerHTML = viewCustomerPage(parts[1]); return wireCustomer(parts[1]); }
     if (parts[0] === 'my') { app.innerHTML = viewMyCopies(); return; }
+    if (parts[0] === 'owner') { return renderOwner(parts); }
 
-    if (parts[0] === 'owner') {
-      var dd = db();
-      if (!dd.owner) { app.innerHTML = viewOwnerLogin('', true); return wireOwner(true); }
-      if (parts[1] === 'login') {
-        if (dd.ownerSession) { go('#/owner'); return; }
-        app.innerHTML = viewOwnerLogin('', false); return wireOwner(false);
-      }
-      if (dd.ownerReturn) { dd.ownerReturn = false; dd.ownerSession = true; dd.session = null; saveDb(dd); }
-      if (!dd.ownerSession) { go('#/owner/login'); return; }
-      if (parts[1] === 'shop' && parts[2]) {
-        var sh = dd.shops.filter(function (x) { return x.id === parts[2]; })[0];
-        if (!sh) { app.innerHTML = brandBar() + '<div class="card"><div class="empty">المحل مش موجود.</div></div>'; return; }
-        if (parts[3] === 'inv' && parts[4]) {
-          var iv = invoices(sh.id).filter(function (x) { return String(x.no) === String(parts[4]); })[0];
-          app.innerHTML = iv ? viewOwnerInvoice(sh, iv) : brandBar() + '<div class="card"><div class="empty">الفاتورة مش موجودة.</div></div>';
-          return;
-        }
-        app.innerHTML = viewOwnerShop(sh); return wireOwnerShop(sh);
-      }
-      app.innerHTML = viewOwnerDashboard(dd); return wireOwnerDash();
-    }
-
-    var shop = currentShop();
-    if (!shop) {
+    if (auth.role !== 'shop' || !auth.refreshToken) {
       if (parts[0] === 'signup') { app.innerHTML = viewSignup(); return wireSignup(); }
       if (parts[0] === 'login') { app.innerHTML = viewLogin(); return wireLogin(); }
       app.innerHTML = viewLanding(); return;
     }
-
     if (parts[0] !== 'app') { go('#/app'); return; }
+    return renderShop(parts);
+  }
 
-    if (parts[1] === 'new') { app.innerHTML = viewNewInvoice(shop); return wireNewInvoice(shop); }
-    if (parts[1] === 'all') { app.innerHTML = viewAllInvoices(shop); return; }
-    if (parts[1] === 'verify') { app.innerHTML = viewVerify(shop); return wireVerify(shop); }
-    if (parts[1] === 'inv' && parts[2]) {
-      var inv = invoices(shop.id).filter(function (x) { return String(x.no) === String(parts[2]); })[0];
-      if (!inv) { app.innerHTML = brandBar() + '<div class="card"><div class="empty">الفاتورة مش موجودة.</div></div>'; return; }
-      app.innerHTML = viewInvoiceDetail(shop, inv);
-      var cp = $('#copyLink');
-      if (cp) cp.onclick = function () {
-        var url = invoiceUrl(inv.code);
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { toast('تم نسخ اللينك'); }, function () { prompt('انسخ اللينك:', url); });
-        else prompt('انسخ اللينك:', url);
-      };
-      return;
-    }
+  function renderShop(parts) {
+    var app = $('#app');
+    app.innerHTML = brandBar() + loadingCard();
+    store.getShop(auth.uid).then(function (shop) {
+      if (!shop) { ZS.signOut(); app.innerHTML = viewLogin('الحساب مش موجود على السيرفر. اعمل حساب جديد.'); return wireLogin(); }
+      if (shop.active === false) { ZS.signOut(); app.innerHTML = viewLogin('حساب المحل ده موقوف. كلم صاحب النظام.'); return wireLogin(); }
 
-    app.innerHTML = viewDashboard(shop);
-    var lo = $('#logout');
-    if (lo) lo.onclick = function () { var d = db(); d.session = null; saveDb(d); go('#/'); render(); };
+      if (parts[1] === 'new') { app.innerHTML = viewNewInvoice(shop); return wireNewInvoice(shop); }
+
+      return store.listInvoices(shop.id).then(function (list) {
+        list.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+
+        if (parts[1] === 'all') { app.innerHTML = viewAllInvoices(shop, list); return; }
+        if (parts[1] === 'verify') { app.innerHTML = viewVerify(shop); return wireVerify(shop); }
+
+        if (parts[1] === 'inv' && parts[2]) {
+          var inv = list.filter(function (x) { return String(x.no) === String(parts[2]); })[0];
+          if (!inv) { app.innerHTML = brandBar(null, shop.name) + '<div class="card"><div class="empty">الفاتورة مش موجودة.</div></div>'; return; }
+          app.innerHTML = viewInvoiceDetail(shop, inv);
+          var cp = $('#copyLink');
+          if (cp) cp.onclick = function () {
+            var url = invoiceUrl(inv.code);
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { toast('تم نسخ اللينك'); }, function () { prompt('انسخ اللينك:', url); });
+            else prompt('انسخ اللينك:', url);
+          };
+          return;
+        }
+
+        app.innerHTML = viewDashboard(shop, list);
+        var lo = $('#logout');
+        if (lo) lo.onclick = function () { ZS.signOut(); go('#/'); render(); };
+      });
+    }).catch(function (e) {
+      if (/NO_SESSION|UNAUTHENTICATED/.test(String(e && e.code))) { ZS.signOut(); app.innerHTML = viewLogin('الجلسة انتهت. سجّل دخول تاني.'); return wireLogin(); }
+      app.innerHTML = errCard(e);
+    });
+  }
+
+  function renderOwner(parts) {
+    var app = $('#app');
+    if (auth.role !== 'owner' || !auth.refreshToken) { app.innerHTML = viewOwnerLogin(); return wireOwner(); }
+    if (parts[1] === 'login') { go('#/owner'); return; }
+    app.innerHTML = brandBar() + loadingCard('بجيب المحلات…');
+
+    store.listShops().then(function (shops) {
+      shops.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+
+      if (parts[1] === 'shop' && parts[2]) {
+        var sh = shops.filter(function (x) { return x.id === parts[2]; })[0];
+        if (!sh) { app.innerHTML = brandBar() + '<div class="card"><div class="empty">المحل مش موجود.</div></div>'; return; }
+        return store.listInvoices(sh.id).then(function (list) {
+          list.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+          if (parts[3] === 'inv' && parts[4]) {
+            var iv = list.filter(function (x) { return String(x.no) === String(parts[4]); })[0];
+            app.innerHTML = iv ? viewOwnerInvoice(sh, iv) : brandBar() + '<div class="card"><div class="empty">الفاتورة مش موجودة.</div></div>';
+            return;
+          }
+          app.innerHTML = viewOwnerShop(sh, list); wireOwnerShop(sh);
+        });
+      }
+
+      var stats = {};
+      return shops.reduce(function (p, s) {
+        return p.then(function () {
+          return store.listInvoices(s.id).then(function (l) {
+            stats[s.id] = { count: l.length, total: l.reduce(function (a, x) { return a + (Number(x.total) || 0); }, 0) };
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        app.innerHTML = viewOwnerDashboard(shops, stats); wireOwnerDash();
+      });
+    }).catch(function (e) {
+      if (/NO_SESSION|UNAUTHENTICATED/.test(String(e && e.code))) { ZS.signOut(); app.innerHTML = viewOwnerLogin('الجلسة انتهت. سجّل دخول تاني.'); return wireOwner(); }
+      app.innerHTML = errCard(e);
+    });
   }
 
   function wireSignup() {
-    var f = $('#signupForm');
+    var f = $('#signupForm'); if (!f) return;
     f.onsubmit = function (e) {
       e.preventDefault();
       var name = $('#sname').value.trim(), phone = $('#sphone').value.trim(), pass = $('#spass').value;
       var fail = function (msg) { $('#app').innerHTML = viewSignup(msg); wireSignup(); };
       if (name.length < 2) return fail('اكتب اسم المحل.');
-      if (phone.replace(/\D/g, '').length < 8) return fail('اكتب رقم موبايل صحيح.');
+      if (normPhone(phone).length < 8) return fail('اكتب رقم موبايل صحيح.');
       if (pass.length < 6) return fail('كلمة السر ٦ حروف على الأقل.');
-      var d = db();
-      if (d.shops.some(function (s) { return s.phone === phone; })) return fail('الرقم ده معمول بيه حساب بالفعل. جرّب تدخل.');
-      sha256hex(phone + '|' + pass + '|zs').then(function (h) {
-        var shop = { id: uid(), name: name, phone: phone, pass: h, createdAt: Date.now(), nextNo: 1001 };
-        var d2 = db(); d2.shops.push(shop); d2.session = shop.id; saveDb(d2);
-        toast('تم إنشاء الحساب');
-        go('#/app');
+      var btn = $('button[type=submit]', f); if (btn) { btn.disabled = true; btn.textContent = 'بيعمل الحساب…'; }
+      var email = ZS.emailFor(phone);
+      var makeShop = function () {
+        var uid = auth.uid;
+        return store.createShop(uid, {
+          name: name, phone: normPhone(phone), email: email, authUid: uid,
+          active: true, createdAt: Date.now(), nextNo: 1001
+        }).then(function () {
+          auth.role = 'shop'; ZS.saveAuth();
+          toast('تم إنشاء الحساب');
+          go('#/app'); render();
+        });
+      };
+      ZS.signUp(email, pass).then(makeShop).catch(function (err) {
+        if (/EMAIL_EXISTS/.test(String(err && err.code))) {
+          return ZS.signIn(email, pass).then(function () {
+            return store.getShop(auth.uid).then(function (sh) {
+              if (sh) { ZS.signOut(); return fail('الرقم ده معمول بيه حساب بالفعل. جرّب تدخل.'); }
+              return makeShop();
+            });
+          }).catch(function () { fail('الرقم ده معمول بيه حساب بالفعل. جرّب تدخل.'); });
+        }
+        fail(ZS.friendly(err));
       });
     };
   }
 
   function wireLogin() {
-    var f = $('#loginForm');
+    var f = $('#loginForm'); if (!f) return;
     f.onsubmit = function (e) {
       e.preventDefault();
       var phone = $('#lphone').value.trim(), pass = $('#lpass').value;
       var fail = function (msg) { $('#app').innerHTML = viewLogin(msg); wireLogin(); };
-      sha256hex(phone + '|' + pass + '|zs').then(function (h) {
-        var d = db();
-        var shop = d.shops.filter(function (s) { return s.phone === phone && s.pass === h; })[0];
-        if (!shop) return fail('الرقم أو كلمة السر مش مظبوطين.');
-        if (shop.active === false) return fail('حساب المحل ده موقوف. كلم صاحب النظام.');
-        d.session = shop.id; saveDb(d); go('#/app');
-      });
+      if (normPhone(phone).length < 8) return fail('اكتب رقم موبايل صحيح.');
+      var btn = $('button[type=submit]', f); if (btn) { btn.disabled = true; btn.textContent = 'بيدخل…'; }
+      ZS.signIn(ZS.emailFor(phone), pass).then(function () {
+        return store.getShop(auth.uid).then(function (shop) {
+          if (!shop) { ZS.signOut(); return fail('الحساب مش موجود. اعمل حساب جديد.'); }
+          if (shop.active === false) { ZS.signOut(); return fail('حساب المحل ده موقوف. كلم صاحب النظام.'); }
+          auth.role = 'shop'; ZS.saveAuth();
+          go('#/app'); render();
+        });
+      }).catch(function (err) { fail(ZS.friendly(err)); });
     };
   }
 
@@ -13248,15 +13475,24 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       if (items.some(function (x) { return !x.d; })) { toast('اكتب اسم كل صنف'); return; }
       if (total <= 0) { toast('القيمة لازم تكون أكبر من صفر'); return; }
 
-      var d = db();
-      var s = d.shops.filter(function (x) { return x.id === shop.id; })[0];
-      var no = s.nextNo || 1001;
-      var inv = { no: no, ts: Date.now(), customer: customer, pay: pay, items: items, total: total };
-      inv.code = encodeInvoice(inv, s);
-      var list = invoices(shop.id); list.unshift(inv); saveInvoices(shop.id, list);
-      s.nextNo = no + 1; saveDb(d);
-      toast('تم إصدار الفاتورة #' + no);
-      go('#/app/inv/' + no);
+      var btn = $('#saveInv');
+      if (btn) { btn.disabled = true; btn.textContent = 'بيحفظ…'; }
+      store.listInvoices(shop.id).then(function (list) {
+        var maxNo = 1000;
+        list.forEach(function (x) { if (Number(x.no) > maxNo) maxNo = Number(x.no); });
+        var no = maxNo + 1;
+        var inv = { no: no, ts: Date.now(), customer: customer, pay: pay, items: items, total: total };
+        inv.code = encodeInvoice(inv, shop);
+        return store.createInvoice(shop.id, String(no), {
+          no: no, ts: inv.ts, customer: inv.customer, pay: inv.pay, items: items, total: total, code: inv.code
+        }).then(function () {
+          toast('تم إصدار الفاتورة #' + no);
+          go('#/app/inv/' + no);
+        });
+      }).catch(function (err) {
+        if (btn) { btn.disabled = false; btn.textContent = 'حفظ وإصدار الفاتورة'; }
+        toast(ZS.friendly(err));
+      });
     };
   }
 
@@ -13292,17 +13528,24 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     var res = decodeInvoice(code);
     if (!res.ok) { verifyResult('<div class="bad-box">✕ الكود ده مش فاتورة من النظام، أو البيانات اتغيرت.</div>'); return; }
     var d = res.data;
-    var mine = invoices(shop.id).filter(function (x) { return String(x.no) === String(d.n) && Math.abs(x.ts - d.t) < 60000; })[0];
     var sameShop = d.s === shop.name;
-    verifyResult(
-      '<div class="ok-box" style="margin-bottom:12px">✓ الفاتورة سليمة وصادرة من النظام</div>' +
-      (sameShop
-        ? (mine ? '<div class="ok-box" style="margin-bottom:12px">✓ مسجلة في حساب محلك (فاتورة #' + esc(d.n) + ')</div>'
-                : '<div class="bad-box" style="margin-bottom:12px">⚠ الفاتورة باسم محلك بس مش مسجلة في حسابك على الجهاز ده.</div>')
-        : '<div class="bad-box" style="margin-bottom:12px">⚠ الفاتورة دي باسم محل تاني: ' + esc(d.s) + '</div>') +
-      invoiceCard(d, {}) +
-      '<div style="height:10px"></div><button class="btn btn-ghost no-print" onclick="location.hash=\'#/app/verify\';location.reload()">تحقق من فاتورة تانية</button>'
-    );
+    verifyResult('<div class="card" style="text-align:center"><div class="small">بتأكد من السجل على السيرفر…</div></div>');
+    var check = sameShop ? store.getInvoice(shop.id, String(d.n)).catch(function () { return null; }) : Promise.resolve(null);
+    check.then(function (rec) {
+      var recorded = rec && String(rec.code) === String(code);
+      verifyResult(
+        '<div class="ok-box" style="margin-bottom:12px">✓ الفاتورة سليمة وصادرة من النظام</div>' +
+        (sameShop
+          ? (recorded
+              ? '<div class="ok-box" style="margin-bottom:12px">✓ مسجلة في حساب محلك (فاتورة #' + esc(d.n) + ')</div>'
+              : (rec
+                  ? '<div class="bad-box" style="margin-bottom:12px">⚠ الرقم #' + esc(d.n) + ' مسجل في محلك بس ببيانات مختلفة عن الكود ده.</div>'
+                  : '<div class="bad-box" style="margin-bottom:12px">⚠ الفاتورة باسم محلك بس مش مسجلة في حسابك على السيرفر.</div>'))
+          : '<div class="bad-box" style="margin-bottom:12px">⚠ الفاتورة دي باسم محل تاني: ' + esc(d.s) + '</div>') +
+        invoiceCard(d, {}) +
+        '<div style="height:10px"></div><button class="btn btn-ghost no-print" onclick="location.hash=\'#/app/verify\';location.reload()">تحقق من فاتورة تانية</button>'
+      );
+    });
   }
 
   function wireVerify(shop) {
@@ -13345,12 +13588,13 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       var raw = ($('#vcode').value || '').trim();
       if (!raw) { toast('اكتب الكود أو رقم الفاتورة'); return; }
       if (/^\d{3,6}$/.test(raw)) {
-        var inv = invoices(shop.id).filter(function (x) { return String(x.no) === raw; })[0];
-        if (inv) {
-          verifyResult('<div class="ok-box" style="margin-bottom:12px">✓ الفاتورة #' + esc(inv.no) + ' مسجلة في حساب محلك</div>' + invoiceCard(decodeInvoice(inv.code).data, {}));
-          return;
-        }
-        verifyResult('<div class="bad-box">✕ مفيش فاتورة بالرقم ده في حساب محلك.</div>');
+        verifyResult('<div class="card" style="text-align:center"><div class="small">بدور على الفاتورة…</div></div>');
+        store.getInvoice(shop.id, raw).then(function (rec) {
+          if (!rec) { verifyResult('<div class="bad-box">✕ مفيش فاتورة بالرقم ده في حساب محلك.</div>'); return; }
+          var dec = decodeInvoice(rec.code);
+          verifyResult('<div class="ok-box" style="margin-bottom:12px">✓ الفاتورة #' + esc(rec.no) + ' مسجلة في حساب محلك</div>' +
+            (dec.ok ? invoiceCard(dec.data, {}) : ''));
+        }).catch(function (e) { verifyResult('<div class="bad-box">' + esc(ZS.friendly(e)) + '</div>'); });
         return;
       }
       handleScanned(raw, shop);
